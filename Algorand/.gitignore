@@ -1,0 +1,21 @@
+# Virtual Environments
+venv/
+.env
+
+# Python Pycache
+__pycache__/
+*.pyc
+
+# Node Modules & Next.js Builds
+node_modules/
+.next/
+frontend/node_modules/
+frontend/.next/
+
+# IDEs and OS Files
+.DS_Store
+.vscode/
+.idea/
+
+# Custom Logs or temporary data
+*.log
