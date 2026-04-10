@@ -43,26 +43,52 @@ async def log_request_middleware(request: Request, call_next):
         402: {"model": models.ErrorResponse, "description": "Payment Required"}
     }
 )
-async def get_premium_stock(tx_id: Optional[str] = None):
+async def get_premium_stock(query: str = "RELIANCE", tx_id: Optional[str] = None, trace_id: Optional[str] = "N/A"):
+    # Log the incoming query
+    logger.info(f"[TRACE:{trace_id}][API] Processing query: {query}")
+    
+    # Simple keyword mapping
+    query_lower = query.lower()
+    if "reliance" in query_lower:
+        stock = "RELIANCE"
+        price = 2450
+        analysis = "Bullish trend detected"
+    elif "tcs" in query_lower:
+        stock = "TCS"
+        price = 3900
+        analysis = "Stable growth observed"
+    elif "infosys" in query_lower:
+        stock = "INFOSYS"
+        price = 1500
+        analysis = "Neutral outlook"
+    else:
+        stock = "UNKNOWN"
+        price = 0
+        analysis = "No data available"
+
+    # Log the resolved stock
+    logger.info(f"[TRACE:{trace_id}][API] Resolved stock: {stock}")
+
     # If tx_id is not provided or empty
     if not tx_id:
-        logger.warning(f"402 returned: tx_id is missing.")
+        logger.warning(f"[TRACE:{trace_id}][ROUTER] 402 returned: tx_id is missing for {stock}.")
         return JSONResponse(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             content={
                 "error": "Payment Required",
-                "message": "This endpoint requires payment. Provide tx_id."
+                "message": f"This endpoint requires payment for {stock}. Provide tx_id."
             }
         )
     
     # If tx_id is provided, return 200 and successful logic
-    logger.info(f"200 returned: successfully processed request for tx_id '{tx_id}'.")
+    logger.info(f"[TRACE:{trace_id}][ROUTER] 200 returned: successfully processed request for {stock} with tx_id '{tx_id}'.")
     return models.StockResponse(
-        stock="RELIANCE",
-        price=2450,
-        analysis="Bullish trend detected",
+        stock=stock,
+        price=price,
+        analysis=analysis,
         tx_id=tx_id
     )
+
 
 @app.post("/analyze")
 async def analyze_endpoint(request: models.AnalyzeRequest):

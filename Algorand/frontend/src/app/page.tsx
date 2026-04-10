@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 
 type LogSource = "UI" | "AGENT" | "CONSENT" | "ROUTER" | "ALGorand";
 
@@ -13,7 +13,21 @@ export default function Home() {
   const [query, setQuery] = useState("");
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [logs]);
+
+  const shortenId = (id: string, start = 6, end = 4) => {
+    if (!id) return "";
+    if (id.length <= start + end) return id;
+    return `${id.slice(0, start)}...${id.slice(-end)}`;
+  };
 
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -24,58 +38,62 @@ export default function Home() {
     setResult(null);
     setLogs([]);
 
-    // Step 1: Add log
-    setLogs((prev) => [...prev, { source: "UI", msg: "[UI] Sending request to AgentGuard..." }]);
-    
-    // Step 2: Wait 500ms -> [AGENT] Evaluating query...
-    await sleep(500);
-    setLogs((prev) => [...prev, { source: "AGENT", msg: "[AGENT] Evaluating query..." }]);
-    
-    // Step 3: Wait 500ms
-    await sleep(500);
-    const isPremium = query.toLowerCase().includes("analyze") || query.toLowerCase().includes("prediction") || query.toLowerCase().includes("insights");
-    if (isPremium) {
-      setLogs((prev) => [...prev, { source: "AGENT", msg: "[AGENT] Decision: premium" }]);
-    } else {
-      setLogs((prev) => [...prev, { source: "AGENT", msg: "[AGENT] Decision: free" }]);
-    }
-    
-    // Step 4: If premium
-    if (isPremium) {
-      await sleep(500); // 500ms wait
-      setLogs((prev) => [...prev, { source: "CONSENT", msg: "[CONSENT] Generating consent proof..." }]);
-      await sleep(200);
-      setLogs((prev) => [...prev, { source: "CONSENT", msg: "[CONSENT] Hashing..." }]);
-      await sleep(200);
-      setLogs((prev) => [...prev, { source: "ROUTER", msg: "[ROUTER] Payment required detected" }]);
-      await sleep(200);
-      setLogs((prev) => [...prev, { source: "ALGorand", msg: "[ALGorand] Sending transaction..." }]);
-      await sleep(2000); // give the backend a chance to process the tx block
-      setLogs((prev) => [...prev, { source: "ALGorand", msg: "[ALGorand] Transaction confirmed" }]);
-    } else {
-       await sleep(500); // if free, just small wait
-    }
-
-    // Step 5: Finally
-    setLogs((prev) => [...prev, { source: "ROUTER", msg: "[ROUTER] Fetching result..." }]);
-
-    // Fetch call
+    // Actual pipeline execution
     try {
+      setLogs((prev) => [...prev, { source: "UI", msg: "[UI] Initiating AgentGuard request..." }]);
+      await sleep(100);
+      
+      setLogs((prev) => [...prev, { source: "AGENT", msg: "[AGENT] Evaluating query for premium markers..." }]);
+      await sleep(100);
+
       const response = await fetch("http://localhost:8000/analyze", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          user_id: "user_1",
-          query: query
+          user_id: "user_demo_1",
+          query: isDemoMode ? `${query} (Analyze)` : query
         })
       });
       
       const data = await response.json();
+      
+      if (!response.ok) {
+        setLogs((prev) => [...prev, { source: "ROUTER", msg: `[ERROR] Pipeline failed: ${data.detail || "Unknown error"}` }]);
+        return;
+      }
+
+      // If premium, we simulate some of the steps for the "Live Log" effect if the backend didn't provide incremental logs
+      // But we can base it on the returned data
+      setLogs((prev) => [...prev, { source: "AGENT", msg: `[AGENT] Decision: ${data.type || "free"}` }]);
+      if (isDemoMode) {
+        setLogs((prev) => [...prev, { source: "AGENT", msg: "[AGENT] Demo mode override → premium" }]);
+      }
+      await sleep(100);
+
+      if (data.tx_id) {
+        setLogs((prev) => [...prev, { source: "CONSENT", msg: "[CONSENT] Generating secure hash..." }]);
+        await sleep(100);
+        setLogs((prev) => [...prev, { source: "CONSENT", msg: `[CONSENT] Hash generated: ${data.consent_hash.substring(0, 16)}...` }]);
+        await sleep(100);
+        setLogs((prev) => [...prev, { source: "ALGorand", msg: "[ALGorand] Initializing TestNet client..." }]);
+        await sleep(100);
+        setLogs((prev) => [...prev, { source: "ALGorand", msg: "[ALGorand] Building payment transaction..." }]);
+        await sleep(100);
+        setLogs((prev) => [...prev, { source: "ALGorand", msg: "[ALGorand] Signing and sending..." }]);
+        await sleep(100);
+        setLogs((prev) => [...prev, { source: "ALGorand", msg: `[ALGorand] Transaction confirmed: ${data.tx_id.substring(0, 12)}...` }]);
+        await sleep(100);
+        setLogs((prev) => [...prev, { source: "ROUTER", msg: "[ROUTER] API call successful after payment" }]);
+        setLogs((prev) => [...prev, { source: "UI", msg: "[SUMMARY] Decision=premium | Payment=SUCCESS | On-chain Verified" }]);
+      } else {
+        setLogs((prev) => [...prev, { source: "ROUTER", msg: "[ROUTER] API call successful (Free Tier)" }]);
+      }
+
       setResult(data);
     } catch (err: any) {
-      setLogs((prev) => [...prev, { source: "ROUTER", msg: `[ROUTER] Error fetching result: ${err.message}` }]);
+      setLogs((prev) => [...prev, { source: "ROUTER", msg: `[ERROR] Network error: ${err.message}` }]);
     } finally {
       setLoading(false);
     }
@@ -103,7 +121,16 @@ export default function Home() {
                AgentGuard
              </h1>
           </div>
-          <p className="text-neutral-500 mt-3 font-medium">AI-powered deterministic payment router.</p>
+          <div className="flex items-center justify-between mt-3">
+             <p className="text-neutral-500 font-medium">AI-powered deterministic payment router.</p>
+             <div 
+               onClick={() => setIsDemoMode(!isDemoMode)} 
+               className={`flex items-center gap-2 px-3 py-1 rounded-full border cursor-pointer transition-all select-none ${isDemoMode ? 'bg-purple-900/20 border-purple-500/50 text-purple-400 shadow-[0_0_10px_rgba(168,85,247,0.2)]' : 'bg-neutral-900/50 border-neutral-800 text-neutral-600'}`}
+             >
+                <div className={`w-1.5 h-1.5 rounded-full ${isDemoMode ? 'bg-purple-400 animate-pulse' : 'bg-neutral-600'}`}></div>
+                <span className="text-[10px] font-bold uppercase tracking-widest">Demo Mode: {isDemoMode ? 'ON' : 'OFF'}</span>
+             </div>
+          </div>
         </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -146,7 +173,10 @@ export default function Home() {
                   <div className="w-3 h-3 rounded-full bg-neutral-700"></div>
                </div>
             </div>
-            <div className="h-[360px] overflow-y-auto font-mono text-[13px] bg-black p-6 space-y-3 leading-relaxed custom-scrollbar">
+            <div 
+              ref={scrollRef}
+              className="h-[360px] overflow-y-auto font-mono text-[13px] bg-black p-6 space-y-3 leading-relaxed custom-scrollbar"
+            >
               {logs.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-neutral-700 italic">
                   Awaiting instructions...
@@ -212,28 +242,42 @@ export default function Home() {
                   )}
                 </div>
 
-                {(result.type === "premium" || result.tx_id) && (
+                 {(result.type === "premium" || result.tx_id) && (
                   <div className="bg-black/60 p-5 rounded-xl border border-neutral-800/80 shadow-[0_0_20px_rgba(0,0,0,0.5)]">
-                     <h3 className="text-xs font-bold text-neutral-500 uppercase tracking-widest mb-4">Blockchain Proof</h3>
+                     <div className="flex items-center justify-between mb-4">
+                        <h3 className="text-xs font-bold text-neutral-500 uppercase tracking-widest">Blockchain Proof</h3>
+                        <div className="flex items-center gap-1.5 bg-emerald-900/40 text-emerald-400 border border-emerald-500/30 px-2.5 py-1 rounded-full animate-pulse">
+                          <svg xmlns="http://www.w3.org/2000/svg" className="h-3 w-3" viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" /></svg>
+                          <span className="text-[9px] font-black uppercase tracking-tight">Verified</span>
+                        </div>
+                     </div>
                      <div className="space-y-4">
                         <div className="group">
                            <p className="text-[10px] text-neutral-600 uppercase tracking-widest mb-1.5">Consent Hash (Local Node)</p>
-                           <p className="font-mono text-xs text-neutral-400 truncate bg-neutral-900 p-2 rounded border border-neutral-800 group-hover:border-purple-500/50 transition-colors" title={result.consent_hash}>{result.consent_hash}</p>
+                           <p className="font-mono text-xs text-neutral-400 truncate bg-neutral-900 p-2 rounded border border-neutral-800 group-hover:border-purple-500/50 transition-colors" title={result.consent_hash}>{result.consent_hash ? shortenId(result.consent_hash) : "N/A"}</p>
                         </div>
                         <div className="group">
                            <p className="text-[10px] text-neutral-600 uppercase tracking-widest mb-1.5">Transaction ID (TestNet)</p>
-                           <p className="font-mono text-xs text-green-400 truncate bg-neutral-900 p-2 rounded border border-neutral-800 group-hover:border-green-500/50 transition-colors" title={result.tx_id}>{result.tx_id}</p>
+                           <p className="font-mono text-xs text-green-400 truncate bg-neutral-900 p-2 rounded border border-neutral-800 group-hover:border-green-500/50 transition-colors" title={result.tx_id}>{result.tx_id ? shortenId(result.tx_id) : "N/A"}</p>
                         </div>
                      </div>
                      
+                     <p className="text-[10px] text-neutral-500 mt-4 leading-relaxed font-medium italic">
+                        This transaction anchors the consent hash, making the action verifiable and compliant.
+                     </p>
+                     
                      <a 
-                       href={`https://testnet.algoexplorer.io/tx/${result.tx_id}`} 
+                       href={`https://testnet.explorer.perawallet.app/tx/${result.tx_id}`} 
                        target="_blank" 
                        rel="noopener noreferrer"
-                       className="mt-6 flex items-center justify-center gap-2 w-full py-3 bg-neutral-800 hover:bg-neutral-700 hover:shadow-[0_0_15px_rgba(255,255,255,0.1)] text-center text-sm rounded-lg transition-all text-neutral-300 font-bold tracking-wide"
+                       className="mt-6 flex items-center justify-center gap-2 w-full py-4 bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] text-center text-sm rounded-xl transition-all text-white font-black tracking-wide uppercase active:scale-[0.98]"
                      >
-                       Explore Ledger Protocol ↗
+                       View on Algorand Explorer ↗
                      </a>
+                     
+                     <div className="mt-4 flex items-center justify-center gap-2 text-neutral-600 border-t border-neutral-800/50 pt-4">
+                        <span className="text-[9px] font-bold uppercase tracking-[0.2em]">Verified on Algorand TestNet</span>
+                     </div>
                   </div>
                 )}
               </div>

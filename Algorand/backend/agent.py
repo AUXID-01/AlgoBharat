@@ -1,20 +1,41 @@
-import os
 import logging
+import os
+import re
+from typing import Dict, Any
 from httpx import Client
 
 logger = logging.getLogger("agent")
 
-def decide_api_usage(user_query: str) -> str:
-    logger.info(f"[AGENT] Received query: {user_query}")
+def extract_stock(query: str) -> str:
+    """Simple regex to extract common stock names for the demo."""
+    stocks = ["RELIANCE", "TCS", "INFOSYS", "BTC", "APPLE", "GOOGLE"]
+    query_upper = query.upper()
+    for s in stocks:
+        if s in query_upper:
+            return s
+    return "UNKNOWN"
+
+def decide_api_usage(user_query: str, trace_id: str) -> Dict[str, Any]:
+    logger.info(f"[TRACE:{trace_id}][AGENT] Received query: {user_query}")
     
-    decision = "premium" # Strict deterministic fallback route
+    # 1. Preprocessing & Rule-based Override
+    query_lower = user_query.lower()
+    premium_keywords = ["analyze", "analysis", "forecast", "trend", "predict", "future", "recommend", "insights"]
     
+    stock = extract_stock(user_query)
+    
+    if any(keyword in query_lower for keyword in premium_keywords):
+        logger.info(f"[TRACE:{trace_id}][AGENT] Rule-based override triggered → premium")
+        logger.info(f"[TRACE:{trace_id}][AGENT] Decision: premium, Stock: {stock}")
+        return {"decision": "premium", "stock": stock}
+
+    # 2. LLM Decision (Strict One-Word Prompt)
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        logger.warning(f"[TRACE:{trace_id}][AGENT] GROQ_API_KEY not found, defaulting to premium fallback.")
+        return {"decision": "premium", "stock": stock}
+
     try:
-        # Looking for Groq API Key
-        api_key = os.environ.get("GROQ_API_KEY")
-        if not api_key:
-            raise ValueError("GROQ_API_KEY not found in environment, triggering fallback.")
-            
         with Client() as client:
             response = client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
@@ -27,7 +48,28 @@ def decide_api_usage(user_query: str) -> str:
                     "messages": [
                         {
                             "role": "system",
-                            "content": "You are an AI decision engine.\n\nYour job is to decide whether a request requires premium paid API access.\n\nRules:\n- If request involves analysis, prediction, or detailed insights → return 'premium'\n- If request is basic info → return 'free'\n\nReturn ONLY one word:\npremium OR free"
+                            "content": (
+                                "You are an AI decision engine.\n\n"
+                                "Your job is to decide whether a request requires premium paid API access.\n\n"
+                                "Rules:\n"
+                                "- If the request involves ANY of the following:\n"
+                                "  - analysis\n"
+                                "  - analyze\n"
+                                "  - prediction\n"
+                                "  - forecast\n"
+                                "  - trend\n"
+                                "  - future\n"
+                                "  - recommendation\n"
+                                "  - insights\n"
+                                "→ return 'premium'\n\n"
+                                "- If the request is simple factual lookup:\n"
+                                "  - price\n"
+                                "  - name\n"
+                                "  - basic info\n"
+                                "→ return 'free'\n\n"
+                                "Return ONLY one word:\n"
+                                "premium OR free"
+                            )
                         },
                         {
                             "role": "user",
@@ -40,19 +82,12 @@ def decide_api_usage(user_query: str) -> str:
                 timeout=5.0
             )
             response.raise_for_status()
-            data = response.json()
-            content = data["choices"][0]["message"]["content"].strip().lower()
+            content = response.json()["choices"][0]["message"]["content"].strip().lower()
             
-            # Extra safety string parsing since LLMs can sometimes be verbose despite rules
-            if "free" in content and "premium" not in content:
-                decision = "free"
-            elif "premium" in content:
-                decision = "premium"
-            else:
-                decision = "premium"  # Safest fallback
+            decision = "premium" if "premium" in content else "free"
+            logger.info(f"[TRACE:{trace_id}][AGENT] Decision: {decision}, Stock: {stock}")
+            return {"decision": decision, "stock": stock}
 
     except Exception as e:
-        logger.error(f"[AGENT] LLM decision failed: {e}. Falling back to 'premium'.")
-        
-    logger.info(f"[AGENT] Decision: {decision}")
-    return decision
+        logger.error(f"[TRACE:{trace_id}][AGENT] LLM decision failed: {e}. Falling back to premium.")
+        return {"decision": "premium", "stock": stock}
