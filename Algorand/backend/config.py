@@ -10,6 +10,11 @@ API_COST = 1000
 # Network and budget limits
 NETWORK = "testnet"
 MAX_BUDGET = 5000
+SPENT_BUDGET = 0
+
+# App Context
+APP_ID = 758634839  # To be replaced after deployment
+DATA_FIDUCIARY = "AlgoBharat Agentic Node"
 
 # Configuration logging
 logging.basicConfig(level=logging.INFO)

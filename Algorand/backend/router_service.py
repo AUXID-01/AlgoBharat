@@ -4,7 +4,7 @@ import logging
 from typing import Dict, Any
 
 from consent import generate_consent, hash_consent
-from algorand_service import send_payment
+from algorand_service import send_atomic_transaction
 from agent import decide_api_usage
 import config
 
@@ -43,7 +43,7 @@ async def process_analyze_request(user_id: str, query: str) -> Dict[str, Any]:
     # ---------------------------------------------------------
     logger.info(f"[TRACE:{trace_id}][POLICY] Evaluating budget constraints")
     
-    if config.API_COST > config.MAX_BUDGET:
+    if config.SPENT_BUDGET + config.API_COST > config.MAX_BUDGET:
         logger.warning(f"[TRACE:{trace_id}][POLICY] Budget exceeded — transaction blocked")
         logger.error(f"[TRACE:{trace_id}][SUMMARY] Decision=premium | Payment=FAILED | Reason=Budget limit exceeded")
         return {
@@ -54,8 +54,9 @@ async def process_analyze_request(user_id: str, query: str) -> Dict[str, Any]:
     logger.info(f"[TRACE:{trace_id}][POLICY] Budget allocation verified for this agent task")
     # ---------------------------------------------------------
 
-    # Generate consent with query and extracted stock
-    consent = generate_consent(user_id, query, stock, trace_id)
+    # Generate consent with query, extracted stock, and purpose
+    purpose = "Premium API Analysis"
+    consent = generate_consent(user_id, purpose, stock, trace_id)
     
     # Hash consent
     consent_hash = hash_consent(consent, trace_id)
@@ -73,10 +74,12 @@ async def process_analyze_request(user_id: str, query: str) -> Dict[str, Any]:
             logger.info(f"[TRACE:{trace_id}][ROUTER] 402 Payment Required detected")
             logger.info(f"[TRACE:{trace_id}][ALGorand] Initializing client") # Log start for frontend
             
-            # Execute real Algorand payment
+            # Execute real Algorand payment using atomic transaction
             try:
-                logger.info(f"[TRACE:{trace_id}][ROUTER] Attempting payment")
-                tx_id = send_payment(consent_hash, trace_id)
+                logger.info(f"[TRACE:{trace_id}][ROUTER] Attempting Atomic Payment + Consent Registry")
+                tx_data = send_atomic_transaction(consent_hash, purpose, trace_id)
+                payment_tx_id = tx_data["payment_tx_id"]
+                logger.info(f"[TRACE:{trace_id}][ROUTER] Atomic Group confirmed. Payment TX: {payment_tx_id}")
             except Exception as e:
                 logger.error(f"[TRACE:{trace_id}][ERROR] Payment failed: {e}")
                 logger.error(f"[TRACE:{trace_id}][SUMMARY] Decision=premium | Payment=FAILED | Reason={str(e)}")
@@ -85,21 +88,22 @@ async def process_analyze_request(user_id: str, query: str) -> Dict[str, Any]:
                     "message": "Payment failed"
                 }
                 
-            logger.info(f"[TRACE:{trace_id}][ROUTER] Payment completed: {tx_id}")
-            
             # Retry API call with payment tx_id
-            logger.info(f"[TRACE:{trace_id}][ROUTER] Retrying API call with tx_id {tx_id}")
-            retry_response = await client.get(f"{url}&tx_id={tx_id}")
+            logger.info(f"[TRACE:{trace_id}][ROUTER] Retrying API call with tx_id {payment_tx_id}")
+            retry_response = await client.get(f"{url}&tx_id={payment_tx_id}")
             
-            # If successful after retry
             if retry_response.status_code == 200:
                 logger.info(f"[TRACE:{trace_id}][ROUTER] API call successful after payment")
-                logger.info(f"[TRACE:{trace_id}][SUMMARY] Decision=premium | Payment=SUCCESS | Consent Anchored | tx_id={tx_id}")
+                logger.info(f"[TRACE:{trace_id}][SUMMARY] Decision=premium | Payment=SUCCESS | Consent Anchored | tx_id={payment_tx_id}")
+                
+                # Increment spent budget
+                config.SPENT_BUDGET += config.API_COST
+                
                 data = retry_response.json()
                 return {
                     "status": "success",
                     "data": data,
-                    "tx_id": tx_id,
+                    "tx_id": payment_tx_id,
                     "consent_hash": consent_hash,
                     "type": "premium"
                 }

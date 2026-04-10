@@ -5,6 +5,7 @@ from fastapi.responses import JSONResponse
 
 import models
 import router_service
+import algorand_service
 
 # Configure logging
 logging.basicConfig(
@@ -77,6 +78,17 @@ async def get_premium_stock(query: str = "RELIANCE", tx_id: Optional[str] = None
             content={
                 "error": "Payment Required",
                 "message": f"This endpoint requires payment for {stock}. Provide tx_id."
+            }
+        )
+        
+    # Verify the tx_id using Algorand node
+    if not algorand_service.verify_transaction(tx_id):
+        logger.error(f"[TRACE:{trace_id}][API] 402 returned: tx_id {tx_id} is invalid or insufficient.")
+        return JSONResponse(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            content={
+                "error": "Payment Verification Failed",
+                "message": f"Transaction {tx_id} is invalid, not found, or amount is insufficient."
             }
         )
     
