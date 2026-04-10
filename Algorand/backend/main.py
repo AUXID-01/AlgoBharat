@@ -15,6 +15,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger("payment-sim")
 
+# In-memory replay attack protection
+USED_TXIDS = set()
+
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
@@ -81,6 +84,17 @@ async def get_premium_stock(query: str = "RELIANCE", tx_id: Optional[str] = None
             }
         )
         
+    # Replay attack protection
+    if tx_id in USED_TXIDS:
+        logger.warning(f"[TRACE:{trace_id}][API] 402 returned: tx_id {tx_id} already consumed (Replay Attack blocked).")
+        return JSONResponse(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            content={
+                "error": "Payment Required",
+                "message": "Transaction ID already used."
+            }
+        )
+        
     # Verify the tx_id using Algorand node
     if not algorand_service.verify_transaction(tx_id):
         logger.error(f"[TRACE:{trace_id}][API] 402 returned: tx_id {tx_id} is invalid or insufficient.")
@@ -93,6 +107,8 @@ async def get_premium_stock(query: str = "RELIANCE", tx_id: Optional[str] = None
         )
     
     # If tx_id is provided, return 200 and successful logic
+    # Validate as successfully consumed
+    USED_TXIDS.add(tx_id)
     logger.info(f"[TRACE:{trace_id}][ROUTER] 200 returned: successfully processed request for {stock} with tx_id '{tx_id}'.")
     return models.StockResponse(
         stock=stock,
