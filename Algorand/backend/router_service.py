@@ -1,3 +1,4 @@
+import os
 import uuid
 import httpx
 import logging
@@ -62,7 +63,8 @@ async def process_analyze_request(user_id: str, query: str) -> Dict[str, Any]:
     consent_hash = hash_consent(consent, trace_id)
     
     # Appending trace_id to the URL
-    url = f"http://localhost:8000/premium-stock?query={query}&trace_id={trace_id}"
+    port = os.environ.get("PORT", "8000")
+    url = f"http://127.0.0.1:{port}/premium-stock?query={query}&trace_id={trace_id}"
     
     async with httpx.AsyncClient() as client:
         logger.info(f"[TRACE:{trace_id}][ROUTER] Calling premium API: {url}")
