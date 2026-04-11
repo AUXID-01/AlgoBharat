@@ -9,7 +9,7 @@ API_COST = 1000
 
 # Network and budget limits
 NETWORK = "testnet"
-MAX_BUDGET = 5000
+MAX_BUDGET = 50000
 SPENT_BUDGET = 0
 
 # App Context

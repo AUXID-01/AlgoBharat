@@ -54,7 +54,11 @@ export default function Home() {
       setLogs((prev) => [...prev, { source: "AGENT", msg: "[AGENT] Evaluating query for premium markers..." }]);
       await sleep(100);
 
-      const response = await fetch("http://localhost:8000/analyze", {
+      const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "https://algobharat-1.onrender.com";
+      const endpoint = `${BASE_URL}/analyze`;
+      console.log("Calling API:", endpoint);
+
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -67,8 +71,8 @@ export default function Home() {
       
       const data = await response.json();
       
-      if (!response.ok) {
-        setLogs((prev) => [...prev, { source: "ROUTER", msg: `[ERROR] Pipeline failed: ${data.detail || "Unknown error"}` }]);
+      if (!response.ok || data.status === "error") {
+        setLogs((prev) => [...prev, { source: "ROUTER", msg: `[ERROR] Pipeline failed: ${data.message || data.detail || "Unknown error"}` }]);
         return;
       }
 

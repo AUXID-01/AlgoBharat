@@ -30,7 +30,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"], # Allow all origins for the demo
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -40,7 +40,12 @@ async def log_request_middleware(request: Request, call_next):
     # Log when request is received
     logger.info(f"Request received: {request.method} {request.url}")
     response = await call_next(request)
+    logger.info(f"Response status: {response.status_code}")
     return response
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
 
 @app.get(
     "/premium-stock",
