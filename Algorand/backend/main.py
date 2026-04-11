@@ -118,10 +118,29 @@ async def get_premium_stock(query: str = "RELIANCE", tx_id: Optional[str] = None
     )
 
 
+@app.get("/demo-guide")
+def demo_guide():
+    return {
+        "free": [
+            "Price of TCS",
+            "Apple stock price"
+        ],
+        "premium": [
+            "Analyze Reliance stock",
+            "Predict BTC trend",
+            "Give insights on Infosys"
+        ]
+    }
+
+
 @app.post("/analyze")
 async def analyze_endpoint(request: models.AnalyzeRequest):
     try:
         result = await router_service.process_analyze_request(request.user_id, request.query)
+        result["hint"] = {
+            "free_examples": ["Price of TCS", "Apple stock price"],
+            "premium_examples": ["Analyze Reliance stock", "Predict BTC trend", "Give insights on Infosys"]
+        }
         return result
     except Exception as e:
         logger.error(f"[ROUTER] Error processing request: {e}")

@@ -15,7 +15,15 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [guide, setGuide] = useState<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    fetch("/api/demo-guide")
+      .then(res => res.json())
+      .then(data => setGuide(data))
+      .catch(err => console.error("Demo guide fetch failed", err));
+  }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -158,6 +166,44 @@ export default function Home() {
             >
               {loading ? "Processing Pipeline..." : "Analyze"}
             </button>
+            
+            {guide && (
+              <div style={{
+                marginTop: "20px",
+                padding: "15px",
+                border: "1px solid #333",
+                borderRadius: "10px",
+                backgroundColor: "rgba(0,0,0,0.4)"
+              }}>
+                <h3 className="text-sm font-bold text-neutral-300 uppercase tracking-widest mb-3">🧪 Demo Queries</h3>
+
+                <div>
+                  <strong className="text-emerald-400 text-xs uppercase tracking-widest">Free:</strong>
+                  {guide.free && guide.free.map((q: string, i: number) => (
+                    <div 
+                      key={i} 
+                      onClick={() => setQuery(q)}
+                      className="text-xs text-neutral-400 mt-1 cursor-pointer hover:text-white transition-colors"
+                    >
+                      • {q}
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ marginTop: "15px" }}>
+                  <strong className="text-purple-400 text-xs uppercase tracking-widest">Premium:</strong>
+                  {guide.premium && guide.premium.map((q: string, i: number) => (
+                    <div 
+                      key={i} 
+                      onClick={() => setQuery(q)}
+                      className="text-xs text-neutral-400 mt-1 cursor-pointer hover:text-white transition-colors"
+                    >
+                      • {q}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Section B: Live Logs Panel */}

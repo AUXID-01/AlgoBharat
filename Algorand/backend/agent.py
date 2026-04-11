@@ -13,7 +13,10 @@ def extract_stock(query: str) -> str:
     for s in stocks:
         if s in query_upper:
             return s
-    return "UNKNOWN"
+            
+    # ADD fallback extraction (DO NOT remove existing logic)
+    words = re.findall(r'\b[A-Z]{2,}\b', query_upper)
+    return words[0] if words else "UNKNOWN"
 
 def decide_api_usage(user_query: str, trace_id: str) -> Dict[str, Any]:
     logger.info(f"[TRACE:{trace_id}][AGENT] Received query: {user_query}")
@@ -24,8 +27,12 @@ def decide_api_usage(user_query: str, trace_id: str) -> Dict[str, Any]:
     
     stock = extract_stock(user_query)
     
+    logger.info(f"[TRACE:{trace_id}][AGENT] Evaluating query intent")
+    logger.info(f"[TRACE:{trace_id}][AGENT] Detected stock: {stock}")
+    
     if any(keyword in query_lower for keyword in premium_keywords):
         logger.info(f"[TRACE:{trace_id}][AGENT] Rule-based override triggered → premium")
+        logger.info(f"[TRACE:{trace_id}][AGENT] Decision path: RULE_BASED")
         logger.info(f"[TRACE:{trace_id}][AGENT] Decision: premium, Stock: {stock}")
         return {"decision": "premium", "stock": stock}
 
@@ -85,6 +92,7 @@ def decide_api_usage(user_query: str, trace_id: str) -> Dict[str, Any]:
             content = response.json()["choices"][0]["message"]["content"].strip().lower()
             
             decision = "premium" if "premium" in content else "free"
+            logger.info(f"[TRACE:{trace_id}][AGENT] Decision path: LLM")
             logger.info(f"[TRACE:{trace_id}][AGENT] Decision: {decision}, Stock: {stock}")
             return {"decision": decision, "stock": stock}
 
